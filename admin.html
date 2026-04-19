@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لوحة تحكم الأدمن - النسخة الاحترافية</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@joypixels/emoji-button@4.6.0/dist/index.min.js"></script>
+    
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { margin: 0; padding: 0; background: #0b0b0b; color: white; }
+
+        .admin-layout { display: flex; height: 100vh; overflow: hidden; }
+
+        /* القائمة اليمنى */
+        #usersList { width: 300px; border-left: 1px solid #333; background: #111; display: flex; flex-direction: column; }
+        .list-header { padding: 20px; background: #1a1a1a; border-bottom: 1px solid #333; color: #e91e63; font-weight: bold; font-size: 1.2rem; }
+        #studentItems { flex: 1; overflow-y: auto; }
+        .student-card { padding: 15px; border-bottom: 1px solid #222; cursor: pointer; transition: 0.3s; display: flex; align-items: center; gap: 10px; }
+        .student-card:hover { background: #1a1a1a; }
+        .student-card.active { border-right: 4px solid #e91e63; background: #1a1a1a; }
+
+        /* منطقة الشات */
+        #activeChat { flex: 1; display: flex; flex-direction: column; background: #0b0b0b; }
+        #chatHeader { padding: 20px; background: #1a1a1a; border-bottom: 1px solid #333; font-size: 1.1rem; display: flex; align-items: center; gap: 10px; }
+        #adminChatMessages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+
+        /* تعديل الألوان بناءً على طلبك */
+        .msg { max-width: 70%; padding: 10px 15px; border-radius: 15px; font-size: 14px; line-height: 1.5; }
+        
+        /* رسالة الطالب (رمادي) */
+        .msg.student { align-self: flex-start; background: #333; color: white; border-bottom-right-radius: 2px; }
+        
+        /* رسالة الأدمن - أنت (وردي) */
+        .msg.admin { align-self: flex-end; background: #e91e63; color: white; border-bottom-left-radius: 2px; }
+
+        .msg small { display: block; font-size: 10px; margin-bottom: 4px; opacity: 0.8; }
+
+        /* منطقة الإدخال */
+        #adminInputArea { padding: 20px; background: #1a1a1a; display: none; gap: 10px; border-top: 1px solid #333; align-items: center; }
+        #adminReplyInput { flex: 1; padding: 12px; border-radius: 8px; border: 1px solid #333; background: #000; color: white; outline: none; }
+        .send-btn { background: #e91e63; color: white; border: none; padding: 12px 25px; border-radius: 8px; cursor: pointer; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="admin-layout">
+    <div id="usersList">
+        <div class="list-header"><i class="fas fa-comments"></i> المحادثات</div>
+        <div id="studentItems"></div>
+    </div>
+
+    <div id="activeChat">
+        <div id="chatHeader">اختر طالباً من القائمة</div>
+        <div id="adminChatMessages"></div>
+        <div id="adminInputArea">
+            <button id="emoji-btn" style="background:none; border:none; font-size:1.5rem; cursor:pointer;">😊</button>
+            <input type="text" id="adminReplyInput" placeholder="اكتب ردك هنا ثم اضغط Enter للإرسال...">
+            <button class="send-btn" id="finalSendBtn">إرسال</button>
+        </div>
+    </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+<script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyBLuIFnExXMIXvyNXdQElC1DHFtbjOUY2o",
+        authDomain: "like-eacfa.firebaseapp.com",
+        databaseURL: "https://like-eacfa-default-rtdb.firebaseio.com",
+        projectId: "like-eacfa",
+        storageBucket: "like-eacfa.firebasestorage.app",
+        messagingSenderId: "921550003195",
+        appId: "1:921550003195:web:ced683a4d7c183f06e095e"
+    };
+
+    if (!firebase.apps.length) { firebase.initializeApp(firebaseConfig); }
+    const database = firebase.database();
+    let selectedStudent = ""; 
+
+    function loadStudentsList() {
+        database.ref('private_chats').on('value', (snapshot) => {
+            const studentItems = document.getElementById('studentItems');
+            studentItems.innerHTML = "";
+            const allChats = snapshot.val();
+            if (allChats) {
+                Object.keys(allChats).forEach(studentKey => {
+                    const activeClass = (selectedStudent === studentKey) ? "active" : "";
+                    studentItems.innerHTML += `
+                        <div class="student-card ${activeClass}" onclick="selectStudent('${studentKey}')">
+                            <i class="fas fa-user-circle" style="font-size: 1.5rem; color: #e91e63;"></i>
+                            <span>${studentKey.replace(/_/g, " ")}</span>
+                        </div>`;
+                });
+            }
+        });
+    }
+
+    function selectStudent(studentKey) {
+        selectedStudent = studentKey;
+        document.getElementById('chatHeader').innerHTML = `<i class="fas fa-user"></i> المراسلة مع: ${studentKey.replace(/_/g, " ")}`;
+        document.getElementById('adminInputArea').style.display = 'flex';
+        loadAdminMessages(studentKey);
+    }
+
+    function loadAdminMessages(studentKey) {
+        const msgDiv = document.getElementById('adminChatMessages');
+        database.ref('private_chats/' + studentKey).on('value', (snapshot) => {
+            msgDiv.innerHTML = "";
+            const messages = snapshot.val();
+            if (messages) {
+                Object.values(messages).forEach(m => {
+                    const isAdmin = (m.sender === "Admin");
+                    msgDiv.innerHTML += `
+                        <div class="msg ${isAdmin ? 'admin' : 'student'}">
+                            <small>${isAdmin ? 'أنت' : m.sender}</small>
+                            ${m.text}
+                        </div>`;
+                });
+                msgDiv.scrollTop = msgDiv.scrollHeight;
+            }
+        });
+    }
+
+    // وظيفة الإرسال الموحدة
+    function performSend() {
+        const input = document.getElementById('adminReplyInput');
+        const text = input.value.trim();
+        if (text === "" || selectedStudent === "") return;
+
+        database.ref('private_chats/' + selectedStudent).push({
+            sender: "Admin",
+            text: text,
+            timestamp: firebase.database.ServerValue.TIMESTAMP
+        }).then(() => {
+            input.value = "";
+            input.focus(); // إعادة التركيز للحقل بعد الإرسال
+        });
+    }
+
+    // ربط الأحداث (الإيموجي، الـ Enter، وزر الإرسال)
+    document.addEventListener('DOMContentLoaded', () => {
+        loadStudentsList();
+        
+        const inputField = document.getElementById('adminReplyInput');
+        const sendBtn = document.getElementById('finalSendBtn');
+        const emojiBtn = document.getElementById('emoji-btn');
+
+        // 1. تشغيل زر الإرسال
+        sendBtn.onclick = performSend;
+
+        // 2. تشغيل الـ Enter بشكل صحيح
+        inputField.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault(); // منع أي سلوك افتراضي
+                performSend();
+            }
+        });
+
+        // 3. تشغيل الإيموجي
+        const picker = new EmojiButton({ theme: 'dark', position: 'top-start' });
+        picker.on('emoji', selection => {
+            inputField.value += selection;
+            inputField.focus(); // الحفاظ على التركيز للكتابة
+        });
+        emojiBtn.onclick = () => picker.togglePicker(emojiBtn);
+    });
+</script>
+
+</body>
+</html>
